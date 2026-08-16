@@ -1,0 +1,22 @@
+{
+  "name": "servo-controller",
+  "version": "1.1.0",
+  "description": "Classroom web GUI for controlling PCA9685 servos over an Arduino serial link",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@serialport/parser-readline": "^13.0.0",
+    "express": "^5.2.1",
+    "serialport": "^13.0.0"
+  }
+}

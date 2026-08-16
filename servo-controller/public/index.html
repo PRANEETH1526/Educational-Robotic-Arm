@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Servo Controller</title>
+
+    <style>
+
+        /*
+          Accessible light theme for classroom use.
+
+          All text / control colour pairs below meet WCAG 2.1 AA
+          contrast (>= 4.5:1 for normal text). Colours are named
+          in comments so a future editor can keep it accessible.
+        */
+
+        :root {
+            --bg:            #f1f5f9;  /* page background  (slate-100) */
+            --surface:       #ffffff;  /* cards            (white)     */
+            --border:        #cbd5e1;  /* hairlines        (slate-300) */
+            --text:          #0f172a;  /* primary text     (slate-900) 17:1 on white */
+            --text-muted:    #475569;  /* secondary text   (slate-600)  7.5:1 on white */
+            --accent:        #1d4ed8;  /* primary action   (blue-700)   6.6:1 w/ white */
+            --accent-hover:  #1e40af;  /* blue-800 */
+            --ok:            #166534;  /* connected badge  (green-800)  5.8:1 w/ white */
+            --warn:          #92400e;  /* connecting badge (amber-800)  6.2:1 w/ white */
+            --danger:        #b91c1c;  /* error badge      (red-700)    5.3:1 w/ white */
+            --focus:         #1d4ed8;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.5;
+        }
+
+        .container {
+            max-width: 760px;
+            margin: auto;
+            padding: 28px 20px 48px;
+        }
+
+        header h1 {
+            margin: 0 0 4px;
+            font-size: 26px;
+        }
+
+        .subtitle {
+            color: var(--text-muted);
+            margin: 0 0 20px;
+        }
+
+        /* ---- Connection status badge ---- */
+
+        .status {
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+            padding: 8px 14px;
+            border-radius: 999px;
+            font-weight: 600;
+            color: #fff;
+            background: var(--danger);
+            margin-bottom: 22px;
+        }
+        .status.connected  { background: var(--ok); }
+        .status.connecting { background: var(--warn); }
+
+        .status .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #fff;
+        }
+        .status.connecting .dot {
+            animation: pulse 1s ease-in-out infinite;
+        }
+        @keyframes pulse { 50% { opacity: 0.3; } }
+
+        /* ---- A disconnected banner that explains what to do ---- */
+
+        .banner {
+            display: none;
+            background: #fef2f2;               /* red-50 */
+            border: 1px solid #fecaca;         /* red-200 */
+            color: #7f1d1d;                    /* red-900  ~9:1 on red-50 */
+            padding: 12px 16px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+        .banner.show { display: block; }
+        /* Amber variant: connected but the servo hardware isn't ready. */
+        .banner.warn {
+            background: #fffbeb;               /* amber-50 */
+            border-color: #fde68a;             /* amber-200 */
+            color: #78350f;                    /* amber-900 ~8:1 on amber-50 */
+        }
+
+        /* ---- Global action buttons ---- */
+
+        .buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 22px;
+        }
+
+        button {
+            font: inherit;
+            font-weight: 600;
+            border: 1px solid transparent;
+            padding: 11px 16px;
+            border-radius: 9px;
+            cursor: pointer;
+            background: var(--surface);
+            color: var(--text);
+            border-color: var(--border);
+        }
+        button.primary {
+            background: var(--accent);
+            color: #fff;
+            border-color: var(--accent);
+        }
+        button:hover           { background: #e2e8f0; }
+        button.primary:hover   { background: var(--accent-hover); }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* Clear, high-visibility keyboard focus for every control. */
+        button:focus-visible,
+        input[type="range"]:focus-visible {
+            outline: 3px solid var(--focus);
+            outline-offset: 2px;
+        }
+
+        /* ---- Servo cards ---- */
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px 18px;
+            margin-bottom: 12px;
+        }
+
+        .servo-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-bottom: 10px;
+        }
+        .servo-name { font-size: 17px; font-weight: 700; }
+        .angle {
+            font-size: 17px;
+            font-weight: 700;
+            color: var(--accent);
+            font-variant-numeric: tabular-nums;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            height: 28px;
+            cursor: pointer;
+            accent-color: var(--accent);   /* AA-contrast track/thumb */
+        }
+        input[type="range"]:disabled { cursor: not-allowed; }
+
+        /* ---- Activity log ---- */
+
+        h2 { font-size: 16px; margin: 26px 0 8px; }
+
+        .log {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            padding: 12px 14px;
+            border-radius: 10px;
+            height: 150px;
+            overflow-y: auto;
+            font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+        .log div { padding: 1px 0; }
+
+        /* Screen-reader-only helper text */
+        .visually-hidden {
+            position: absolute;
+            width: 1px; height: 1px;
+            padding: 0; margin: -1px;
+            overflow: hidden; clip: rect(0 0 0 0);
+            white-space: nowrap; border: 0;
+        }
+
+    </style>
+
+</head>
+
+
+<body>
+
+<div class="container">
+
+    <header>
+        <h1>Servo Controller</h1>
+        <p class="subtitle">Classroom robotics &middot; PCA9685</p>
+    </header>
+
+    <!-- role=status + aria-live so screen readers announce connection changes -->
+    <div id="status" class="status" role="status" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="statusText">Checking connection&hellip;</span>
+    </div>
+
+    <div id="banner" class="banner" role="alert">
+        The robot is not connected. Controls are disabled until it reconnects.
+    </div>
+
+    <div class="buttons" id="globalButtons">
+        <button class="primary" id="btnCenter" type="button">Center all</button>
+        <button class="secondary" id="btnMin" type="button">All to min</button>
+        <button class="secondary" id="btnMax" type="button">All to max</button>
+    </div>
+
+    <div id="servos"></div>
+
+    <h2 id="activityHeading">Activity</h2>
+    <div id="log" class="log" role="log" aria-labelledby="activityHeading"></div>
+
+</div>
+
+
+<script>
+"use strict";
+
+// =====================================================
+// Runtime configuration comes from the SERVER, never
+// hardcoded here. This is the fix for the servo-count
+// bug: the GUI renders exactly as many controls as the
+// server reports, so the two can never disagree again.
+// =====================================================
+
+let config = {
+    servoCount: 0,
+    angleMin: 0,
+    angleMax: 180,
+    homeAngle: 90
+};
+
+let controlsEnabled = false;
+
+
+// ---- Elements -------------------------------------------------
+
+const els = {
+    servos: document.getElementById("servos"),
+    status: document.getElementById("status"),
+    statusText: document.getElementById("statusText"),
+    banner: document.getElementById("banner"),
+    log: document.getElementById("log"),
+    btnCenter: document.getElementById("btnCenter"),
+    btnMin: document.getElementById("btnMin"),
+    btnMax: document.getElementById("btnMax")
+};
+
+
+// =====================================================
+// Build the servo controls for the configured count
+// =====================================================
+
+function buildServoControls() {
+    els.servos.innerHTML = "";
+
+    for (let i = 1; i <= config.servoCount; i++) {
+        const card = document.createElement("div");
+        card.className = "card";
+
+        card.innerHTML = `
+            <div class="servo-header">
+                <label class="servo-name" for="servo-${i}">Servo ${i}</label>
+                <span class="angle" id="angle-${i}">${config.homeAngle}&deg;</span>
+            </div>
+            <input
+                type="range"
+                id="servo-${i}"
+                min="${config.angleMin}"
+                max="${config.angleMax}"
+                value="${config.homeAngle}"
+                step="1"
+                aria-label="Servo ${i} angle in degrees"
+            >
+        `;
+
+        els.servos.appendChild(card);
+
+        const slider = card.querySelector(`#servo-${i}`);
+        slider.addEventListener("input", () => sliderChanged(i));
+    }
+
+    // Reflect current enabled state onto the new controls.
+    setControlsEnabled(controlsEnabled);
+}
+
+
+// =====================================================
+// Real-time throttle (NOT a plain debounce)
+//
+// Sends immediately on the first move, then at most once
+// per THROTTLE_MS while dragging, plus a final trailing
+// send. The servo tracks the slider live without flooding
+// the serial link.
+// =====================================================
+
+const THROTTLE_MS = 40;
+const lastSentAt = {};
+const pendingAngle = {};
+const timers = {};
+
+function sliderChanged(servo) {
+    const slider = document.getElementById(`servo-${servo}`);
+    const angle = Number(slider.value);
+
+    document.getElementById(`angle-${servo}`).textContent = `${angle}°`;
+
+    pendingAngle[servo] = angle;
+
+    const now = performance.now();
+    const elapsed = now - (lastSentAt[servo] || 0);
+
+    if (elapsed >= THROTTLE_MS) {
+        flushServo(servo);
+    } else if (!timers[servo]) {
+        timers[servo] = setTimeout(() => {
+            timers[servo] = null;
+            flushServo(servo);
+        }, THROTTLE_MS - elapsed);
+    }
+}
+
+function flushServo(servo) {
+    lastSentAt[servo] = performance.now();
+    sendServo(servo, pendingAngle[servo]);
+}
+
+
+// =====================================================
+// Send commands to the server
+// =====================================================
+
+async function sendServo(servo, angle) {
+    try {
+        const response = await fetch("/api/servo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ servo, angle })
+        });
+        const data = await response.json();
+
+        if (!response.ok) {
+            addLog(`Error: ${data.error}`);
+            return;
+        }
+        addLog(`Servo ${servo} → ${angle}°`);
+    } catch (error) {
+        addLog(`Connection error: ${error.message}`);
+    }
+}
+
+async function setAll(angle) {
+    // Move the sliders first so the UI reflects the request even
+    // if the hardware is briefly slow to answer.
+    for (let i = 1; i <= config.servoCount; i++) {
+        const slider = document.getElementById(`servo-${i}`);
+        if (slider) {
+            slider.value = angle;
+            document.getElementById(`angle-${i}`).textContent = `${angle}°`;
+        }
+    }
+
+    try {
+        const response = await fetch("/api/all", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ angle })
+        });
+        const data = await response.json();
+
+        if (!response.ok) {
+            addLog(`Error: ${data.error}`);
+            return;
+        }
+        addLog(`All servos → ${angle}°`);
+    } catch (error) {
+        addLog(`Connection error: ${error.message}`);
+    }
+}
+
+
+// =====================================================
+// Enable / disable controls based on connection
+// =====================================================
+
+function setControlsEnabled(enabled) {
+    controlsEnabled = enabled;
+
+    [els.btnCenter, els.btnMin, els.btnMax].forEach((b) => {
+        b.disabled = !enabled;
+    });
+
+    for (let i = 1; i <= config.servoCount; i++) {
+        const slider = document.getElementById(`servo-${i}`);
+        if (slider) {
+            slider.disabled = !enabled;
+        }
+    }
+}
+
+
+// =====================================================
+// Poll connection status
+// =====================================================
+
+let bannerText = null;
+
+function showBanner(text, variant) {
+    // variant: "" (red/error) or "warn" (amber).
+    // Only rewrite the DOM when the message changes, so the
+    // role="alert" region isn't re-announced on every 2s poll.
+    if (bannerText === text) {
+        return;
+    }
+    bannerText = text;
+    els.banner.textContent = text;
+    els.banner.className = "banner show" + (variant ? " " + variant : "");
+}
+
+function hideBanner() {
+    if (bannerText === null) {
+        return;
+    }
+    bannerText = null;
+    els.banner.className = "banner";
+}
+
+async function checkStatus() {
+    try {
+        const response = await fetch("/api/status");
+        const data = await response.json();
+
+        els.status.classList.remove("connected", "connecting");
+
+        if (data.connected && data.hardwareReady === false) {
+            // The USB link is up but the servo driver (PCA9685) is not
+            // detected — commands are accepted but nothing can move.
+            // Explain it instead of silently doing nothing.
+            els.status.classList.add("connecting");
+            els.statusText.textContent = `Connected, servo driver not ready`;
+            showBanner(
+                "Connected to the robot, but the servo driver (PCA9685) is not " +
+                "responding — servos will not move. Check the PCA9685 power (V+) " +
+                "and I2C wiring (SDA→A4, SCL→A5, VCC→5V, GND→GND). It recovers " +
+                "automatically once fixed.",
+                "warn"
+            );
+            setControlsEnabled(true); // keep enabled so recovery is usable
+        } else if (data.connected) {
+            els.status.classList.add("connected");
+            els.statusText.textContent = `Connected (${data.port})`;
+            hideBanner();
+            setControlsEnabled(true);
+        } else if (data.connecting) {
+            els.status.classList.add("connecting");
+            els.statusText.textContent = `Reconnecting to ${data.port}…`;
+            showBanner("The robot is reconnecting. Controls are disabled until it is back.", "");
+            setControlsEnabled(false);
+        } else {
+            els.statusText.textContent = `Disconnected (${data.port})`;
+            showBanner("The robot is not connected. Controls are disabled until it reconnects.", "");
+            setControlsEnabled(false);
+        }
+    } catch (error) {
+        els.status.classList.remove("connected", "connecting");
+        els.statusText.textContent = "Server unreachable";
+        showBanner("Cannot reach the server. Is it running?", "");
+        setControlsEnabled(false);
+    }
+}
+
+
+// =====================================================
+// Activity log
+// =====================================================
+
+function addLog(message) {
+    const line = document.createElement("div");
+    line.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+    els.log.appendChild(line);
+
+    // Keep the log from growing without bound in a long lesson.
+    while (els.log.childElementCount > 200) {
+        els.log.removeChild(els.log.firstChild);
+    }
+    els.log.scrollTop = els.log.scrollHeight;
+}
+
+
+// =====================================================
+// Startup: load config, then wire everything up
+// =====================================================
+
+async function loadConfig() {
+    const response = await fetch("/api/config");
+    if (!response.ok) {
+        throw new Error(`config request failed (${response.status})`);
+    }
+    return response.json();
+}
+
+async function init() {
+    try {
+        config = await loadConfig();
+    } catch (error) {
+        els.statusText.textContent = "Could not load configuration — retrying…";
+        setTimeout(init, 2000); // keep trying until the server answers
+        return;
+    }
+
+    // Label the global buttons with the real configured angles.
+    els.btnCenter.textContent = `Center all (${config.homeAngle}°)`;
+    els.btnMin.textContent = `All to min (${config.angleMin}°)`;
+    els.btnMax.textContent = `All to max (${config.angleMax}°)`;
+
+    els.btnCenter.addEventListener("click", () => setAll(config.homeAngle));
+    els.btnMin.addEventListener("click", () => setAll(config.angleMin));
+    els.btnMax.addEventListener("click", () => setAll(config.angleMax));
+
+    buildServoControls();
+
+    checkStatus();
+    setInterval(checkStatus, 2000);
+}
+
+init();
+
+</script>
+
+</body>
+
+</html>
